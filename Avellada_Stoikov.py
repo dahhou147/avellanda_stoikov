@@ -11,7 +11,6 @@ def price_fluctuation(S_0, N, T, sigma, mean_reversion=0, long_term_mean=None):
     """
     dt = T / N
     if mean_reversion > 0 and long_term_mean is not None:
-        # Ornstein-Uhlenbeck process for mean reversion
         S = np.zeros(N + 1)
         S[0] = S_0
         for i in range(1, N + 1):
@@ -19,7 +18,6 @@ def price_fluctuation(S_0, N, T, sigma, mean_reversion=0, long_term_mean=None):
             S[i] = S[i-1] + dS
         return S
     else:
-        # Standard Brownian motion
         b_increments = ss.norm.rvs(size=N, scale=np.sqrt(dt))
         b_t = np.cumsum(b_increments)
         b_t = np.insert(b_t, 0, 0)
@@ -34,12 +32,10 @@ def optimal_spread(gamma, sigma, k, T, t, q=0, q_max=None, market_vol_adjustment
     """
     base_spread = 2 / gamma * np.log(1 + gamma / k) + gamma * sigma**2 * (T - t)
     
-    # Inventory risk adjustment - increase spread as inventory approaches limits
     inventory_risk_factor = 0
     if q_max is not None and q_max > 0:
         inventory_risk_factor = 0.5 * (q / q_max)**2
     
-    # Market volatility adjustment
     vol_adjustment = market_vol_adjustment * sigma
     
     total_spread = base_spread * (1 + inventory_risk_factor + vol_adjustment)
@@ -50,10 +46,8 @@ def reservation_price(mid_price, q, gamma, sigma, T, t, q_max=None):
     """
     Calculate the reservation price with enhanced inventory risk management
     """
-    # Basic Avellaneda-Stoikov reservation price
     r = mid_price - q * gamma * sigma**2 * (T - t)
     
-    # Additional inventory risk penalty as position approaches limits
     if q_max is not None and q_max > 0:
         inventory_risk = gamma * (q / q_max)**2 * sigma**2 * (T - t)
         r -= np.sign(q) * inventory_risk
@@ -68,32 +62,25 @@ def trading_intensity(
     """
     Calculate trading intensity with transaction costs and market impact
     """
-    # Enhanced reservation price calculation with inventory limits
     r = reservation_price(mid_price, q_current, gamma, sigma, T, t, q_max)
 
     delta_ask = delta
     delta_bid = delta
     
-    # Adjust quotes based on inventory position
     if q_max is not None and q_max > 0:
         inventory_skew = q_current / q_max
-        # Skew quotes to encourage inventory rebalancing
-        delta_ask -= inventory_skew * delta * 0.2  # More aggressive ask when long
-        delta_bid += inventory_skew * delta * 0.2  # More aggressive bid when short
+        delta_ask -= inventory_skew * delta * 0.2  
+        delta_bid += inventory_skew * delta * 0.2  
 
-    # Calculate intensities with adjusted spreads
     intensity_ask = lambda_ask * np.exp(-k * delta_ask) * dt
     intensity_bid = lambda_bid * np.exp(-k * delta_bid) * dt
 
-    # Generate Poisson distributed trade events
-    N_b = ss.poisson.rvs(intensity_bid)  # Buyer hits our ask
-    N_a = ss.poisson.rvs(intensity_ask)  # Seller hits our bid
+    N_b = ss.poisson.rvs(intensity_bid)  
+    N_a = ss.poisson.rvs(intensity_ask)  
 
-    # Apply transaction costs to cash flow
     cash_jump = N_b * (r + delta_ask - trans_cost) - N_a * (r - delta_bid + trans_cost)
     q_change = N_a - N_b
     
-    # Apply market impact - price moves against large trades
     price_impact = 0
     if market_impact > 0 and (N_a > 0 or N_b > 0):
         price_impact = market_impact * sigma * (N_a - N_b) / np.sqrt(dt)
@@ -107,14 +94,12 @@ def bid_ask(mid_price, inventory, gamma, sigma, delta, T, t, q_max=None):
     """
     r = reservation_price(mid_price, inventory, gamma, sigma, T, t, q_max)
     
-    # Adjust spreads based on inventory position
     skew_factor = 0
     if q_max is not None and q_max > 0:
         skew_factor = inventory / q_max
     
-    ask = r + delta * (1 - 0.2 * skew_factor)  # Reduce ask when long inventory
-    bid = r - delta * (1 + 0.2 * skew_factor)  # Reduce bid when long inventory
-    
+    ask = r + delta * (1 - 0.2 * skew_factor)  
+    bid = r - delta * (1 + 0.2 * skew_factor)  
     return ask, bid
 
 
@@ -140,18 +125,16 @@ def simulate_trading(S_0, N, T, sigma, gamma, k, lambda_ask, lambda_bid,
         mid_price = S[t]
         q_current = q[t]
 
-        # Skip quoting if inventory exceeds limits
         if q_max is not None and abs(q_current) >= q_max:
-            # Only quote on the side that reduces inventory
-            if q_current >= q_max:  # Too long, only quote asks
+            if q_current >= q_max:  
                 delta = optimal_spread(gamma, sigma, k, T, current_time, q_current, q_max, market_vol_adjustment)
                 r = reservation_price(mid_price, q_current, gamma, sigma, T, current_time, q_max)
                 ask[t] = r + delta
-                bid[t] = 0  # Don't quote bid
-            elif q_current <= -q_max:  # Too short, only quote asks
+                bid[t] = 0 
+            elif q_current <= -q_max: 
                 delta = optimal_spread(gamma, sigma, k, T, current_time, q_current, q_max, market_vol_adjustment)
                 r = reservation_price(mid_price, q_current, gamma, sigma, T, current_time, q_max)
-                ask[t] = 0  # Don't quote ask
+                ask[t] = 0  
                 bid[t] = r - delta
             else:
                 delta = optimal_spread(gamma, sigma, k, T, current_time, q_current, q_max, market_vol_adjustment)
@@ -179,7 +162,6 @@ def simulate_trading(S_0, N, T, sigma, gamma, k, lambda_ask, lambda_bid,
             market_impact
         )
         
-        # Record trades if they happened
         if q_change != 0:
             trades.append({
                 'time': current_time, 
@@ -189,19 +171,15 @@ def simulate_trading(S_0, N, T, sigma, gamma, k, lambda_ask, lambda_bid,
                 'new_inventory': q_current + q_change
             })
         
-        # Update inventory and cash
         q[t + 1] = q_current + q_change
         cash[t + 1] = cash[t] + cash_jump
         
-        # Apply market impact to price process
         if price_impact != 0:
-            if t < N-1:  # Avoid index errors
+            if t < N-1: 
                 S[t+1] += price_impact
                 
-        # Calculate mark-to-market P&L
         pnl[t+1] = cash[t+1] + q[t+1] * S[t+1] - (cash[0] + q[0] * S[0])
 
-    # Calculate performance metrics
     performance = calculate_performance_metrics(S, q, cash, pnl, bid, ask, trades, dt)
     
     return S, q, cash, pnl, bid, ask, spread, trades, performance
@@ -211,13 +189,8 @@ def calculate_performance_metrics(S, q, cash, pnl, bid, ask, trades, dt):
     """
     Calculate various performance metrics for the trading strategy
     """
-    # Convert trades to DataFrame for easier analysis
-    trades_df = pd.DataFrame(trades) if trades else pd.DataFrame()
-    
-    # Calculate metrics
     metrics = {}
     
-    # Final P&L and return
     metrics['final_pnl'] = pnl[-1]
     initial_capital = cash[0] + q[0] * S[0]
     if initial_capital > 0:
@@ -225,7 +198,6 @@ def calculate_performance_metrics(S, q, cash, pnl, bid, ask, trades, dt):
     else:
         metrics['return'] = 0
     
-    # Sharpe ratio (annualized)
     if len(pnl) > 1:
         pnl_diff = np.diff(pnl)
         if np.std(pnl_diff) > 0:
@@ -235,28 +207,24 @@ def calculate_performance_metrics(S, q, cash, pnl, bid, ask, trades, dt):
     else:
         metrics['sharpe_ratio'] = 0
     
-    # Maximum drawdown
     running_max = np.maximum.accumulate(pnl)
     drawdown = running_max - pnl
     metrics['max_drawdown'] = np.max(drawdown)
     
-    # Inventory metrics
     metrics['max_inventory'] = np.max(np.abs(q))
     metrics['avg_inventory'] = np.mean(np.abs(q))
     
-    # Trade metrics
     metrics['num_trades'] = len(trades)
     if len(trades) > 0:
         metrics['avg_trade_size'] = np.mean([abs(t['q_change']) for t in trades])
     else:
         metrics['avg_trade_size'] = 0
     
-    # Average spread and quote presence
     valid_spreads = [s for s in (ask - bid) if s > 0]
     metrics['avg_spread'] = np.mean(valid_spreads) if valid_spreads else 0
     metrics['quote_presence'] = np.sum([(a > 0 and b > 0) for a, b in zip(ask, bid)]) / len(ask)
     
-    return metrics
+    return pd.DataFrame(metrics)
 
 
 def plot_results(S, q, cash, pnl, bid, ask, spread, title="Avellaneda-Stoikov Market Making Simulation"):
@@ -266,7 +234,6 @@ def plot_results(S, q, cash, pnl, bid, ask, spread, title="Avellaneda-Stoikov Ma
     fig = plt.figure(figsize=(14, 10))
     gs = GridSpec(3, 2, figure=fig)
     
-    # Price and quotes chart
     ax1 = fig.add_subplot(gs[0, :])
     ax1.plot(S, label="Mid Price", color='black')
     ax1.plot(ask, label="Ask Price", linestyle="--", color='red', alpha=0.7)
@@ -275,7 +242,6 @@ def plot_results(S, q, cash, pnl, bid, ask, spread, title="Avellaneda-Stoikov Ma
     ax1.legend()
     ax1.grid(True)
     
-    # Inventory chart
     ax2 = fig.add_subplot(gs[1, 0])
     ax2.plot(q, label="Inventory", color='blue')
     ax2.axhline(y=0, color='gray', linestyle='-', alpha=0.3)
@@ -283,21 +249,18 @@ def plot_results(S, q, cash, pnl, bid, ask, spread, title="Avellaneda-Stoikov Ma
     ax2.legend()
     ax2.grid(True)
     
-    # PnL chart
     ax3 = fig.add_subplot(gs[1, 1])
     ax3.plot(pnl, label="PnL", color='green')
     ax3.set_title("Profit and Loss")
     ax3.legend()
     ax3.grid(True)
     
-    # Spread chart
     ax4 = fig.add_subplot(gs[2, 0])
     ax4.plot(spread, label="Spread", color='purple')
     ax4.set_title("Bid-Ask Spread")
     ax4.legend()
     ax4.grid(True)
     
-    # Cash balance chart
     ax5 = fig.add_subplot(gs[2, 1])
     ax5.plot(cash, label="Cash", color='orange')
     ax5.set_title("Cash Balance")
@@ -327,7 +290,6 @@ def print_performance(metrics):
 
 
 if __name__ == "__main__":
-    # Parameters
     S_0 = 100               # Initial price
     N = 1000                # Number of time steps
     T = 1                   # Time horizon in days
@@ -337,7 +299,6 @@ if __name__ == "__main__":
     lambda_ask = 1.0        # Base intensity for market sell orders (hitting our bid)
     lambda_bid = 1.0        # Base intensity for market buy orders (hitting our ask)
     
-    # Enhanced parameters
     q_max = 10              # Maximum inventory position
     trans_cost = 0.01       # Transaction cost per share
     market_impact = 0.1     # Market impact factor
@@ -345,25 +306,20 @@ if __name__ == "__main__":
     long_term_mean = S_0    # Long-term mean price for mean reversion
     market_vol_adjustment = 0.2  # Adjust spread based on market volatility
     
-    # Run simulation
     S, q, cash, pnl, bid, ask, spread, trades, performance = simulate_trading(
         S_0, N, T, sigma, gamma, k, lambda_ask, lambda_bid,
         q_max, trans_cost, market_impact, mean_reversion, long_term_mean,
         market_vol_adjustment
     )
     
-    # Plot results
     fig = plot_results(S, q, cash, pnl, bid, ask, spread)
     
-    # Print performance metrics
     print_performance(performance)
     
     plt.show()
     
-    # Run parameter sensitivity analysis
     print("\nRunning parameter sensitivity analysis...")
     
-    # Test different risk aversion parameters
     gamma_values = [0.05, 0.1, 0.2, 0.5]
     gamma_results = []
     
